@@ -64,6 +64,11 @@ DEFAULT_MAX_WORKERS = 4
 # Problem specification.
 
 
+from vqcc_multi_agent.verifiers import _cache
+
+_CACHE_NAMESPACE = _cache.namespace(__file__)
+
+
 @dataclasses.dataclass(frozen=True)
 class ProblemSpecDQI:
     """Specification of the Benchmark II problem instance."""
@@ -442,6 +447,18 @@ def verify(
         )
         for i, s in enumerate(starts)
     ]
+    key = _cache.key(
+        _CACHE_NAMESPACE,
+        circuit_hash,
+        dataclasses.asdict(spec),
+        base_seed,
+        batch_size,
+        log2_delta,
+        shots,
+        max_workers=max_workers,
+    )
+    if (cached := _cache.lookup(key)) is not None:
+        return cached
     results = _run_parallel(run_batch, tasks, max_workers)
 
     value_errors = sum(r[0] for r in results)
@@ -465,7 +482,7 @@ def verify(
     rep_factor = repetition_overhead(eps_plus)
     toffolis = sum(r[2] for r in results) / num_shots
     num_qubits = circuit.num_qubits
-    return {
+    result = {
         "status": "PASS",
         "score": rep_factor * (num_qubits**2) * toffolis,
         "m": spec.m,
@@ -489,6 +506,8 @@ def verify(
         "num_bits": circuit.num_bits,
         "circuit_sha256": circuit_hash,
     }
+    _cache.store(key, result)
+    return result
 
 
 # CLI.

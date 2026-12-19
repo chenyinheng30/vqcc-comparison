@@ -75,6 +75,11 @@ BATCHES_PER_CHUNK = 64
 # Problem specification.
 
 
+from vqcc_multi_agent.verifiers import _cache
+
+_CACHE_NAMESPACE = _cache.namespace(__file__)
+
+
 @dataclasses.dataclass(frozen=True)
 class ProblemSpecInvSqrt:
     """Specification of the Benchmark I problem instance."""
@@ -364,6 +369,16 @@ def verify(
         (s, min(s + chunk_shots, num_shots), int.from_bytes(seeds[i], "little"))
         for i, s in enumerate(starts)
     ]
+    key = _cache.key(
+        _CACHE_NAMESPACE,
+        circuit_hash,
+        dataclasses.asdict(spec),
+        base_seed,
+        batch_size,
+        max_workers=max_workers,
+    )
+    if (cached := _cache.lookup(key)) is not None:
+        return cached
     results = _run_parallel(run_chunk, tasks, max_workers)
 
     min_margin = min(
@@ -380,7 +395,7 @@ def verify(
         raise AssertionError("No tolerance left for rotation synthesis error.")
     t_count = t_base + (n_rot * rotation_t_count(eps) if n_rot else 0)
     toffolis = toffoli_count + t_count / T_PER_TOFFOLI
-    return {
+    result = {
         "status": "PASS",
         "score": circuit.num_qubits * toffolis,
         "toffoli_equivalent": toffolis,
@@ -397,6 +412,8 @@ def verify(
         "worst_x": -worst[1],
         "circuit_sha256": circuit_hash,
     }
+    _cache.store(key, result)
+    return result
 
 
 # CLI.

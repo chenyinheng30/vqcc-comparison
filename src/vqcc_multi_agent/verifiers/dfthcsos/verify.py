@@ -88,6 +88,8 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+from vqcc_multi_agent.verifiers import _cache
+
 # The verifier is self-contained: it imports nothing from dfthc and needs only
 # numpy, scipy and kickmix.
 from .scoreinfra.circuits import (
@@ -136,6 +138,7 @@ KEEP_BITS = 10
 # The file next to a family's .kmx files that build_circuits.py writes; the
 # verifier reads tree_edges from it when none are given.
 SUBMISSION_FILE = "submission.npz"
+_CACHE_NAMESPACE = _cache.namespace(__file__)
 
 
 # ---------------------------------------------------------------------------
@@ -605,12 +608,19 @@ def evaluate_circuits(
     digest = submission_sha256(
         circuits, inputs.factorization_file or inputs.params, tree_edges
     )
+    effective_seed = initial_seed(digest, salt) if seed is None else seed
+    return _evaluate(
+        inputs, circuits, tree_edges, shots_per_address, effective_seed, digest
+    )
+
+
+def _evaluate(inputs, circuits, tree_edges, shots_per_address, seed, digest):
     words, layout, toffoli = recover_words_from_circuits(
         circuits,
         num_vectors=inputs.num_vectors,
         num_angles=inputs.num_orbitals - 1,
         shots_per_address=shots_per_address,
-        seed=initial_seed(digest, salt) if seed is None else seed,
+        seed=seed,
     )
     brot = layout.brot
     metrics = evaluate_words(inputs, words, tree_edges, brot)
@@ -678,13 +688,26 @@ def verify(
     edges = load_tree_edges(tree_edges, circuits)
     inputs = load_inputs(factorization)
     family = load_circuits(circuits, format=format)
-    result = evaluate_circuits(
-        inputs, family, edges, shots_per_address=shots_per_address, seed=seed, salt=salt
+    digest = submission_sha256(
+        family, inputs.factorization_file or inputs.params, edges
     )
+    effective_seed = initial_seed(digest, salt) if seed is None else seed
+    key = _cache.key(
+        _CACHE_NAMESPACE,
+        digest,
+        edges,
+        inputs.S,
+        inputs.beta_1,
+        shots_per_address,
+        effective_seed,
+    )
+    if (cached := _cache.lookup(key)) is not None:
+        return cached
+    result = _evaluate(inputs, family, edges, shots_per_address, effective_seed, digest)
     reason = rejection_reason(result["metrics"], result["resources"])
     if reason is not None:
         raise AssertionError(reason)
-    return {
+    summary = {
         "status": "PASS",
         "score": float(result["score"]),
         "lambda_eff": result["metrics"]["lambda_eff"],
@@ -700,6 +723,8 @@ def verify(
         "resources": result["resources"],
         "metrics": result["metrics"],
     }
+    _cache.store(key, summary)
+    return summary
 
 
 def main() -> None:
