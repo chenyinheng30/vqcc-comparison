@@ -75,7 +75,7 @@ BATCHES_PER_CHUNK = 64
 # Problem specification.
 
 
-from vqcc_multi_agent.verifiers import _cache
+from vqcc_comparison.verifiers import _cache
 
 _CACHE_NAMESPACE = _cache.namespace(__file__)
 

@@ -10,10 +10,10 @@ from unittest.mock import patch
 import kickmix as km
 import numpy as np
 
-from vqcc_multi_agent.verifiers import _cache
-from vqcc_multi_agent.verifiers.dfthcsos import verify as dfthcsos
-from vqcc_multi_agent.verifiers.dqi import verify_submission_dqi as dqi
-from vqcc_multi_agent.verifiers.invsqrt import verify_submission_invsqrt as invsqrt
+from vqcc_comparison.verifiers import _cache
+from vqcc_comparison.verifiers.dfthcsos import verify as dfthcsos
+from vqcc_comparison.verifiers.dqi import verify_submission_dqi as dqi
+from vqcc_comparison.verifiers.invsqrt import verify_submission_invsqrt as invsqrt
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,14 +22,14 @@ class CacheTests(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(TemporaryDirectory(dir=ROOT))
         self.enterContext(patch.dict(os.environ, HOME=folder, XDG_CACHE_HOME=folder))
-        self.directory = Path(folder) / "vqcc-multi-agent/verifiers"
+        self.directory = Path(folder) / "vqcc-comparison/verifiers"
 
     def test_cache_location(self):
         self.assertIsNone(_cache.lookup("key"))
         self.assertFalse(self.directory.exists())
         _cache.store("key", {"status": "PASS"})
         self.assertTrue((self.directory / "key.json").is_file())
-        fallback = Path.home() / ".cache/vqcc-multi-agent/verifiers"
+        fallback = Path.home() / ".cache/vqcc-comparison/verifiers"
         for index, value in enumerate((None, "", "relative")):
             if value is None:
                 os.environ.pop("XDG_CACHE_HOME")

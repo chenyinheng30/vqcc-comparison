@@ -6,7 +6,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from vqcc_multi_agent import compare
+from vqcc_comparison import compare
 
 SAMPLE = Path(__file__).resolve().parents[1] / "docs/sample_submission"
 

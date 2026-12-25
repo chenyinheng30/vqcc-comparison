@@ -10,15 +10,15 @@ the state-preparation cost model (``scoreinfra.costs_prepare``).
 
 Usage::
 
-    from vqcc_multi_agent.verifiers.dfthcsos.verify import verify
+    from vqcc_comparison.verifiers.dfthcsos.verify import verify
 
     verify("run_dir/")
     verify("run_dir/", "run_dir/submission.npz")
     verify(["a.kmx", "b.kmx"], "factorization.npz", tree_edges=edges)
 
-    python -m vqcc_multi_agent.verifiers.dfthcsos.verify run_dir/ [--salt STR] [--seed N]
-    python -m vqcc_multi_agent.verifiers.dfthcsos.verify run_dir/submission.npz run_dir/
-    python -m vqcc_multi_agent.verifiers.dfthcsos.verify factorization.npz a.kmx b.kmx --tree-edges edges.npy
+    python -m vqcc_comparison.verifiers.dfthcsos.verify run_dir/ [--salt STR] [--seed N]
+    python -m vqcc_comparison.verifiers.dfthcsos.verify run_dir/submission.npz run_dir/
+    python -m vqcc_comparison.verifiers.dfthcsos.verify factorization.npz a.kmx b.kmx --tree-edges edges.npy
 
 Inputs
 ------
@@ -88,7 +88,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from vqcc_multi_agent.verifiers import _cache
+from vqcc_comparison.verifiers import _cache
 
 # The verifier is self-contained: it imports nothing from dfthc and needs only
 # numpy, scipy and kickmix.

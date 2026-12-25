@@ -65,7 +65,7 @@ def _path(key: str) -> Path:
     root = Path(os.environ.get("XDG_CACHE_HOME", ""))
     if not root.is_absolute():
         root = Path.home() / ".cache"
-    return root / "vqcc-multi-agent" / "verifiers" / f"{key}.json"
+    return root / "vqcc-comparison" / "verifiers" / f"{key}.json"
 
 
 def _checksum(key: str, result: dict) -> str:
