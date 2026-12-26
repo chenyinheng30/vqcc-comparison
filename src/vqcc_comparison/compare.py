@@ -3,78 +3,62 @@
 import argparse
 import json
 import math
+import subprocess
+import sys
 from pathlib import Path
 from statistics import geometric_mean
 
-import kickmix as km
-
-from .verifiers.dfthcsos import verify as dfthcsos
-from .verifiers.dqi import verify_submission_dqi as dqi
-from .verifiers.invsqrt import verify_submission_invsqrt as invsqrt
-
-
-def _load_circuit(directory: Path, task: str) -> km.Circuit:
-    paths = [directory / f"{task}.{ext}" for ext in ("kmb", "kmx")]
-    matches = [path for path in paths if path.is_file()]
-    if len(matches) != 1:
-        raise ValueError(f"Expected exactly one of {paths[0]} or {paths[1]}")
-    return km.Circuit.from_file(str(matches[0]), format="auto")
-
-
-def _verify_invsqrt(directory: Path) -> dict:
-    circuit = _load_circuit(directory, "invsqrt")
-    return invsqrt.verify(circuit, invsqrt.ProblemSpecInvSqrt.for_n_p(invsqrt.N_P))
-
-
-def _verify_dqi(directory: Path) -> dict:
-    circuit = _load_circuit(directory, "dqi")
-    return dqi.verify(
-        circuit,
-        dqi.ProblemSpecDQI.benchmark_instance(),
-        max_workers=dqi.DEFAULT_MAX_WORKERS,
-    )
-
-
-def _verify_dfthcsos(directory: Path) -> dict:
-    folder = directory / "dfthcsos"
-    submission = folder / "submission.npz"
-    if not submission.is_file():
-        raise FileNotFoundError(submission)
-    return dfthcsos.verify(folder)
-
-
 _VERIFIERS = {
-    "invsqrt": _verify_invsqrt,
-    "dqi": _verify_dqi,
-    "dfthcsos": _verify_dfthcsos,
+    "invsqrt": {
+        "module": "vqcc_comparison.verifiers.invsqrt.verify_submission_invsqrt",
+        "target": "invsqrt.kmb",
+    },
+    "dqi": {
+        "module": "vqcc_comparison.verifiers.dqi.verify_submission_dqi",
+        "target": "dqi.kmb",
+    },
+    "dfthcsos": {
+        "module": "vqcc_comparison.verifiers.dfthcsos.verify",
+        "target": "dfthcsos",
+    },
 }
 
 
-class ComparisonError(ExceptionGroup[Exception]):
-    """Verification exceptions with the complete comparison report."""
+def _run_verifier(
+    module: str,
+    target: str,
+    directory: Path | None = None,
+) -> dict:
+    command = [sys.executable, "-m", module, target]
+    completed = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=directory,
+    )
 
-    report: dict
+    try:
+        return json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        returncode = completed.returncode
+        stdout = completed.stdout.strip()
+        stderr = completed.stderr.strip()
+        detail = f"===stdout===\n{stdout}\n===stderr===\n{stderr}"
+        return {
+            "status": "FAIL",
+            "error": f"{module} exited with {returncode}: \n{detail}",
+        }
 
 
-def _verify(directory: Path, side: str, errors: list[Exception]) -> dict[str, dict]:
-    reports = {}
-    for task, verify in _VERIFIERS.items():
-        try:
-            reports[task] = verify(directory)
-        # ruff: disable[BLE001]
-        except Exception as exc:
-            # ruff: enable[BLE001]
-            exc.add_note(f"{side}.{task}")
-            errors.append(exc)
-            reports[task] = {
-                "status": "FAIL",
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
-    return reports
+def _verify(directory: Path) -> dict[str, dict]:
+    return {
+        task: _run_verifier(**setting, directory=directory)
+        for task, setting in _VERIFIERS.items()
+    }
 
 
-def _cost(report: dict) -> float | None:
+def _verify_score(report: dict) -> float | None:
     if report.get("status") != "PASS":
         return None
     try:
@@ -84,19 +68,21 @@ def _cost(report: dict) -> float | None:
     return cost if math.isfinite(cost) and cost > 0 else None
 
 
-def _score(
+def _compare_score(
     baseline: dict[str, dict], submission: dict[str, dict]
 ) -> tuple[dict[str, float], float | None]:
     ratios = {}
     for task in _VERIFIERS:
-        reference = _cost(baseline[task])
-        candidate = _cost(submission[task])
+        reference = _verify_score(baseline[task])
+        candidate = _verify_score(submission[task])
         if reference is None or candidate is None:
             continue
         ratio = reference / candidate
         if math.isfinite(ratio) and ratio > 0:
             ratios[task] = ratio
-    score = geometric_mean(ratios.values()) if len(ratios) == len(_VERIFIERS) else None
+    score = None
+    if len(ratios) == len(_VERIFIERS):
+        score = geometric_mean(ratios.values())
     return ratios, score
 
 
@@ -104,24 +90,17 @@ def compare(baseline: str | Path, submission: str | Path) -> dict:
     """Return both sets of full verifier reports, valid cost ratios and total score.
 
     The overall score is None unless all three cost ratios are available.
-    If loading or verification raises, finish all tasks before raising a
-    ComparisonError. Its report includes a FAIL entry for each exception.
+    A verifier that fails to produce a report is recorded as a FAIL entry.
     """
-    errors: list[Exception] = []
-    reference = _verify(Path(baseline), "baseline", errors)
-    candidate = _verify(Path(submission), "submission", errors)
-    ratios, score = _score(reference, candidate)
-    report = {
+    reference = _verify(Path(baseline))
+    candidate = _verify(Path(submission))
+    ratios, score = _compare_score(reference, candidate)
+    return {
         "baseline": reference,
         "submission": candidate,
         "ratios": ratios,
         "score": score,
     }
-    if errors:
-        group = ComparisonError("Verification failed", errors)
-        group.report = report
-        raise group
-    return report
 
 
 def main() -> None:
@@ -129,11 +108,7 @@ def main() -> None:
     parser.add_argument("baseline", type=Path)
     parser.add_argument("submission", type=Path)
     args = parser.parse_args()
-    try:
-        report = compare(args.baseline, args.submission)
-    except ComparisonError as group:
-        print(json.dumps(group.report, indent=2), flush=True)
-        raise
+    report = compare(args.baseline, args.submission)
     print(json.dumps(report, indent=2))
     if report["score"] is None:
         raise SystemExit(1)
